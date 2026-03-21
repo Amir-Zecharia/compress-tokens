@@ -1,0 +1,34 @@
+[package]
+name = "compress-tokens"
+version = "0.1.0"
+edition = "2021"
+description = "MCP server: compress text using local LLM surprisal scoring"
+
+[[bin]]
+name = "compress-tokens"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+candle-core = "0.8"
+candle-nn = "0.8"
+candle-transformers = "0.8"
+tokenizers = { version = "0.20", default-features = false, features = ["onig"] }
+hf-hub = { version = "0.3", features = ["tokio"] }
+anyhow = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+flate2 = "1"
+
+[build-dependencies]
+flate2 = "1"
+
+[features]
+default = []
+metal = ["candle-core/metal"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

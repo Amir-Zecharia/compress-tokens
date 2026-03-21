@@ -1,0 +1,6 @@
+/target/
+.a5c/
+.DS_Store
+*.gguf
+*.ggml
+Cargo.lock
