@@ -54,18 +54,12 @@ pub fn load_model_weights(model_path: &Path, device: &Device) -> Result<ModelWei
     Ok(weights)
 }
 
-/// Load a tokenizer from the same directory as the model file, or fall back to embedded tokenizer.
-pub fn load_tokenizer(model_path: &Path) -> Result<Tokenizer> {
-    let dir = model_path
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."));
-    let tok_path = dir.join("tokenizer.json");
-    if tok_path.exists() {
-        Tokenizer::from_file(&tok_path)
-            .map_err(|e| anyhow::anyhow!("Failed to load tokenizer from {:?}: {}", tok_path, e))
-    } else {
-        let bytes = decompress_tokenizer()?;
-        Tokenizer::from_bytes(&bytes)
-            .map_err(|e| anyhow::anyhow!("Failed to load embedded tokenizer: {}", e))
-    }
+/// Load the embedded tokenizer.
+/// The filesystem fallback is intentionally removed: loading an unverified
+/// tokenizer.json from the HuggingFace cache directory would allow an attacker
+/// who can write to that directory to inject a malicious tokenizer.
+pub fn load_tokenizer(_model_path: &Path) -> Result<Tokenizer> {
+    let bytes = decompress_tokenizer()?;
+    Tokenizer::from_bytes(&bytes)
+        .map_err(|e| anyhow::anyhow!("Failed to load embedded tokenizer: {}", e))
 }

@@ -6,12 +6,15 @@ An [MCP](https://modelcontextprotocol.io) server that compresses text by removin
 
 Each token in the input is scored by its **surprisal** — how unexpected it is given all preceding tokens, computed by a local quantized LLM. Tokens with low surprisal (predictable filler) are dropped; tokens with high surprisal (informative content) are kept. The remaining tokens are decoded back to text.
 
+The primary use case is reducing context window usage: Claude Code can call `compress_file` on a large file and get back a shorter version that preserves the information-dense parts, before reasoning over it.
+
 ## Tools
 
 | Tool | Description |
 |---|---|
-| `compress_text` | Compress with explicit `keep_ratio` (fraction of tokens to keep, default `0.7`) |
-| `compress_text_auto` | Compress with automatic keep ratio via elbow detection on the surprisal curve |
+| `compress_text` | Compress text with explicit `keep_ratio` (fraction of tokens to keep, default `0.7`) |
+| `compress_text_auto` | Compress text with automatic keep ratio via elbow detection on the surprisal curve |
+| `compress_file` | Read a file, compress it, and return the compressed text directly. Optionally save to disk via `output_path`. Large files are chunked at 2048 tokens. |
 
 ## Installation
 
@@ -37,76 +40,91 @@ cargo build --release --features metal
 ### Register with Claude Code
 
 ```bash
-claude mcp add compress-tokens ./target/release/compress-tokens --scope user
+claude mcp add compress-tokens /path/to/compress-tokens/target/release/compress-tokens --scope user
 ```
 
-The server will download the default model (~700MB) on first startup and cache it locally. Subsequent starts load from cache.
+On first use, the server downloads the default model (~700MB) from HuggingFace and caches it locally. All subsequent starts load from cache.
 
-## Configuration
+## RAM usage
 
-### Use a different model
+The server loads the model on demand and exits automatically after 60 seconds of inactivity, freeing all memory.
 
-Via env vars in `~/.claude/settings.json`:
+| State | RAM |
+|---|---|
+| Idle (no active requests for 60s) | **0MB** — process has exited |
+| Active | ~700MB (default model) |
+
+When a new request arrives after the server has exited, Claude Code restarts it automatically. Startup from local cache takes a few seconds.
+
+The idle timeout can be changed or disabled with `--idle-timeout`:
+
+```bash
+# Exit after 30 seconds idle
+claude mcp add compress-tokens "/path/to/compress-tokens --idle-timeout 30" --scope user
+
+# Never exit (keep model in memory permanently)
+claude mcp add compress-tokens "/path/to/compress-tokens --idle-timeout 0" --scope user
+```
+
+## Model presets
+
+Choose a model with `--preset` when registering. Smaller models use less RAM and start faster; larger models produce better surprisal scores.
+
+| Preset | Model | RAM | Notes |
+|---|---|---|---|
+| `smollm` | SmolLM2-360M | ~250MB | Fastest, lowest RAM |
+| `llama1b` | Llama-3.2-1B | ~700MB | **Default** |
+| `llama3b` | Llama-3.2-3B | ~2GB | Best scoring quality |
+
+```bash
+claude mcp add compress-tokens "/path/to/compress-tokens --preset smollm" --scope user
+```
+
+Or set via `~/.claude/settings.json`:
 
 ```json
 {
-  "env": {
-    "COMPRESS_MODEL_REPO": "bartowski/Llama-3.2-3B-Instruct-GGUF",
-    "COMPRESS_MODEL_FILE": "Llama-3.2-3B-Instruct-Q4_K_M.gguf"
+  "mcpServers": {
+    "compress-tokens": {
+      "command": "/path/to/compress-tokens",
+      "args": ["--preset", "smollm", "--idle-timeout", "30"]
+    }
   }
 }
 ```
 
-### Use a local GGUF file (no download)
-
-Pass `--model` when registering:
+### Use a local GGUF file
 
 ```bash
-claude mcp add compress-tokens \
-  "./target/release/compress-tokens --model /path/to/model.gguf" \
-  --scope user
+claude mcp add compress-tokens "/path/to/compress-tokens --model /path/to/model.gguf" --scope user
 ```
 
-### Recommended models
+Any LLaMA-architecture GGUF model works. `--model` takes priority over `--preset` and env vars.
 
-| Model | Size | Quality | Notes |
-|---|---|---|---|
-| SmolLM2-360M-Instruct-Q4_K_M | ~250MB | Good | Fastest, lowest RAM |
-| **Llama-3.2-1B-Instruct-Q4_K_M** | ~700MB | **Better** | **Default** |
-| Llama-3.2-3B-Instruct-Q4_K_M | ~2GB | Best | Highest quality scoring |
-
-## Usage
-
-Once registered, Claude Code can call the tools automatically. You can also ask Claude directly:
-
-> *"Compress this with compress_text at keep_ratio 0.6: [your text]"*
-
-> *"Use compress_text_auto on this document: [text]"*
-
-### `compress_text`
+### Override via environment variables
 
 ```json
 {
-  "text": "The quick brown fox jumps over the lazy dog near the riverbank.",
-  "keep_ratio": 0.6
+  "mcpServers": {
+    "compress-tokens": {
+      "command": "/path/to/compress-tokens",
+      "env": {
+        "COMPRESS_MODEL_REPO": "bartowski/Llama-3.2-3B-Instruct-GGUF",
+        "COMPRESS_MODEL_FILE": "Llama-3.2-3B-Instruct-Q4_K_M.gguf"
+      }
+    }
+  }
 }
 ```
 
-### `compress_text_auto`
-
-```json
-{
-  "text": "The quick brown fox jumps over the lazy dog near the riverbank."
-}
-```
-
-The auto variant picks the `keep_ratio` that best matches the natural information density of the input — useful when you don't know how compressible the text is in advance.
+**Priority order:** `--model` > env vars > `--preset`
 
 ## Architecture
 
-- **Zero cold-start**: model loads once at server startup, stays in memory
+- **Startup loading**: model loads at startup, process exits after idle timeout — RAM usage is zero when not in use
 - **stdout discipline**: only valid JSON-RPC 2.0 ever written to stdout; all logging goes to stderr
 - **No external APIs**: all inference runs locally via candle (CPU or Metal)
+- **Chunked file compression**: files over 2048 tokens are split into chunks, each compressed independently
 - **Protocol**: MCP 2024-11-05 over stdio
 
 ## License

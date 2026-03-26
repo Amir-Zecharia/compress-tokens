@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# Least-privilege: read-only for all jobs unless explicitly overridden.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -39,3 +43,24 @@ jobs:
 
       - name: cargo clippy
         run: cargo clippy -- -D warnings
+
+      - name: cargo audit
+        run: |
+          cargo install cargo-audit --locked --quiet
+          cargo audit
+
+  babysitter:
+    name: Babysitter (Assisted Development)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Babysitter info
+        run: |
+          echo "Babysitter SDK is available for assisted development workflows."
+          echo "To invoke babysitter on this project, run:"
+          echo "  npx @a5c-ai/babysitter-sdk"
+          echo ""
+          echo "This step surfaces babysitter capabilities for PR workflows."
+          echo "See https://www.npmjs.com/package/@a5c-ai/babysitter-sdk for usage."

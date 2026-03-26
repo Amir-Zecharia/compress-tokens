@@ -3,4 +3,9 @@
 .DS_Store
 *.gguf
 *.ggml
-Cargo.lock
+# Cargo.lock is intentionally committed for this binary crate
+# to ensure reproducible builds and enable cargo audit in CI.
+
+# babysitter
+.a5c/runs/
+.a5c/logs/
